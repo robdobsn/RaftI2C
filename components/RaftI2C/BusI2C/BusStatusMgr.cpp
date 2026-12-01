@@ -1754,7 +1754,8 @@ uint32_t BusStatusMgr::applyReIdentRequest(const BusReIdentRequest& request)
                     rec.deviceStatus.getDeviceTypeIndex() : DEVICE_TYPE_INDEX_INVALID;
         std::vector<DeviceTypeIndexType> candidates;
         if (request.scope == BusReIdentScope::Outranked)
-            candidates = deviceTypeRecords.getIdentCandidates(BusI2CAddrAndSlot::getI2CAddr(rec.address));
+            candidates = deviceTypeRecords.getIdentCandidates(BusI2CAddrAndSlot::getI2CAddr(rec.address),
+                        BusI2CAddrAndSlot::getSlotNum(rec.address));
         if (!BusIdentSchedule::reIdentScopeIncludes(request, rec.address, currentTypeIndex, candidates))
             continue;
         if (currentTypeIndex != DEVICE_TYPE_INDEX_INVALID)
