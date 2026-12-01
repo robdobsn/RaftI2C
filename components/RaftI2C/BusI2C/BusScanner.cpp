@@ -152,6 +152,8 @@ void BusScanner::loadScanLists()
 /// @brief Check whether something could claim a device at an address (so it is scanned often)
 bool BusScanner::isAddrClaimable(uint32_t addr) const
 {
+    // On any slot (the scan lists are per address), so a type limited to some slots (typeSettings identSlots) still
+    // makes its address claimable
     if (deviceTypeRecords.isAddrReserved(addr) || !deviceTypeRecords.getIdentCandidates(addr).empty())
         return true;
     if ((addr >= _busMultiplexers.getMinAddr()) && (addr <= _busMultiplexers.getMaxAddr()))

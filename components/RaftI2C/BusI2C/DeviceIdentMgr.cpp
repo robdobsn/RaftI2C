@@ -176,7 +176,8 @@ void DeviceIdentMgr::taskService(uint64_t budgetUs)
                 job.generation = generation;
                 job.hookEpoch = hookEpoch;
                 job.hookDeclined = work.hookDeclined;
-                job.candidates = deviceTypeRecords.getIdentCandidates(BusI2CAddrAndSlot::getI2CAddr(work.address));
+                job.candidates = deviceTypeRecords.getIdentCandidates(BusI2CAddrAndSlot::getI2CAddr(work.address),
+                            BusI2CAddrAndSlot::getSlotNum(work.address));
                 _jobs.push_back(job);
                 jobIt = _jobs.end() - 1;
             }
@@ -209,7 +210,8 @@ void DeviceIdentMgr::identifyDevice(BusElemAddrType address, DeviceStatus& devic
         return;
     IdentJob job;
     job.address = address;
-    job.candidates = deviceTypeRecords.getIdentCandidates(BusI2CAddrAndSlot::getI2CAddr(address));
+    job.candidates = deviceTypeRecords.getIdentCandidates(BusI2CAddrAndSlot::getI2CAddr(address),
+                BusI2CAddrAndSlot::getSlotNum(address));
     runIdentJob(job, deviceStatus, false);
 }
 
@@ -339,13 +341,15 @@ DeviceIdentMgr::IdentOutcome DeviceIdentMgr::runIdentHook(BusElemAddrType addres
     // The handler probes with a framed vendor command that can be destructive to third-party sensors (e.g. Sensirion
     // devices interpret the probe bytes as commands and stop measuring), so it runs last - after all non-destructive
     // address-based identification. Dynamically-addressed RSAO devices are probe-only so they never match by address
-    // and are handled here. The hook isn't run at an address claimed by a record whose policy is DISABLED_CLAIM.
+    // and are handled here. The hook isn't run at an address claimed by a record whose policy is DISABLED_CLAIM (on
+    // that record's slots, if its type is limited to some - typeSettings identSlots).
     // The handler {fn, ctx} pair is copied out under the handler mutex (it may be registered/cleared from another
     // task) and called outside it
     uint32_t i2cAddr = BusI2CAddrAndSlot::getI2CAddr(address);
     RaftNewDeviceIdentFn newDeviceIdentFn = nullptr;
     void* pNewDeviceIdentCtx = nullptr;
-    if (deviceTypeRecords.isAddrHookBlocked(i2cAddr) || !RaftMutex_lock(_handlerMutex, RAFT_MUTEX_WAIT_FOREVER))
+    uint32_t slotNum = BusI2CAddrAndSlot::getSlotNum(address);
+    if (deviceTypeRecords.isAddrHookBlocked(i2cAddr, slotNum) || !RaftMutex_lock(_handlerMutex, RAFT_MUTEX_WAIT_FOREVER))
         return IdentOutcome::NoMatch;
     // The handler is only offered addresses it handles
     newDeviceIdentFn = isAddrInHookRangesLocked(i2cAddr) ? _newDeviceIdentFn : nullptr;
@@ -473,7 +477,8 @@ BusStatusMgr::ReIdentResult DeviceIdentMgr::reIdentifyDevice(BusElemAddrType add
 {
     deviceStatus.clear();
     DeviceTypeIndexType matchedIdx = DEVICE_TYPE_INDEX_INVALID;
-    std::vector<DeviceTypeIndexType> candidates = deviceTypeRecords.getIdentCandidates(BusI2CAddrAndSlot::getI2CAddr(address));
+    std::vector<DeviceTypeIndexType> candidates = deviceTypeRecords.getIdentCandidates(BusI2CAddrAndSlot::getI2CAddr(address),
+                BusI2CAddrAndSlot::getSlotNum(address));
     for (DeviceTypeIndexType deviceTypeIndex : candidates)
     {
         uint32_t stepIdx = 0;
@@ -569,8 +574,9 @@ String DeviceIdentMgr::getIdentInfoJson(BusElemAddrType address) const
     if (stateFields.length() == 0)
         return "{}";
     uint32_t i2cAddr = BusI2CAddrAndSlot::getI2CAddr(address);
+    uint32_t slotNum = BusI2CAddrAndSlot::getSlotNum(address);
     String candidates = "[";
-    for (DeviceTypeIndexType idx : deviceTypeRecords.getIdentCandidates(i2cAddr))
+    for (DeviceTypeIndexType idx : deviceTypeRecords.getIdentCandidates(i2cAddr, slotNum))
     {
         const DeviceTypeRecord* pRec = deviceTypeRecords.getRecord(idx);
         String cand = "{\"dtIdx\":" + String((int)idx);
@@ -579,7 +585,7 @@ String DeviceIdentMgr::getIdentInfoJson(BusElemAddrType address) const
         candidates += String(candidates.length() > 1 ? "," : "") + cand;
     }
     candidates += "]";
-    bool hookOffered = isAddrClaimedByHook(i2cAddr) && !deviceTypeRecords.isAddrHookBlocked(i2cAddr);
+    bool hookOffered = isAddrClaimedByHook(i2cAddr) && !deviceTypeRecords.isAddrHookBlocked(i2cAddr, slotNum);
     return "{" + stateFields + ",\"candidates\":" + candidates + ",\"hook\":" + (hookOffered ? "true" : "false") + "}";
 }
 
